@@ -85,7 +85,8 @@ class TelegramController extends Controller
     {
         $response = Http::withToken(env('OPENAI_API_KEY'))
             ->post('https://api.openai.com/v1/chat/completions', [
-                'model' => 'gpt-5-mini',
+//                'model' => 'gpt-5-mini',
+                'model' => 'gpt-4o-mini',
                 'messages' => [
                     [
                         'role' => 'system',
