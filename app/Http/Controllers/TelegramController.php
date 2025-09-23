@@ -4,11 +4,10 @@ namespace App\Http\Controllers;
 
 use App\Models\AuthorizedChat;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Telegram\Bot\Laravel\Facades\Telegram;
-use Telegram\Bot\Exceptions\TelegramSDKException;
-use Throwable;
 
 class TelegramController extends Controller
 {
@@ -27,41 +26,43 @@ class TelegramController extends Controller
         - Жодних коментарів, порад чи пояснень.
     PROMPT;
 
-    public function webhook(): JsonResponse
+    public function webhook(Request $request)
     {
         try {
-            $update = Telegram::getWebhookUpdate();
-            Log::info('Telegram update received', ['update' => $update->toArray()]);
-
-            $message = $update->getMessage();
+            $update = $request->all();
+            $message = $update['message'] ?? null;
 
             if (!$message) {
+                // Якщо немає message, просто ігноруємо
                 return response()->json(['ok' => true]);
             }
 
-            $chatId = $message->getChat()->getId();
-            $messageText = $message->getCaption() ?? $message->getText() ?? '';
+            $chatId = $message['chat']['id'];
+            $messageText = $message['caption'] ?? $message['text'] ?? '';
 
             if (!$this->isAuthorized($chatId)) {
                 return $this->handleAuthorization($chatId, $messageText);
             }
 
-            if ($message->has('photo')) {
-                $photo = end($message->getPhoto());
-                return $this->handlePhoto($chatId, $messageText, $photo->toArray());
+            if (!empty($message['photo'])) {
+                return $this->handlePhoto($chatId, $messageText, end($message['photo']));
             }
 
+            // Повідомлення без фото
             return $this->sendMessage($chatId, 'Будь ласка, завантаж фото їжі і додай опис для точності');
 
-        } catch (TelegramSDKException $e) {
-            Log::error('Telegram SDK error: ' . $e->getMessage(), [
-                'trace' => $e->getTraceAsString()
+        } catch (\Throwable $e) {
+            // Логуємо помилку у Laravel
+            Log::error('Telegram webhook error: ' . $e->getMessage(), [
+                'trace' => $e->getTraceAsString(),
+                'update' => $request->all()
             ]);
-            return response()->json(['ok' => false, 'error' => $e->getMessage()]);
-        } catch (Throwable $e) {
-            Log::error('General webhook error: ' . $e->getMessage(), [
-                'trace' => $e->getTraceAsString()
-            ]);
+
+            // Якщо можемо відповісти користувачу
+            if (isset($chatId)) {
+                $this->sendMessage($chatId, 'Сталася помилка, спробуйте ще раз пізніше.');
+            }
+
             return response()->json(['ok' => false, 'error' => $e->getMessage()]);
         }
     }
@@ -79,8 +80,9 @@ class TelegramController extends Controller
 
             Telegram::sendChatAction([
                 'chat_id' => $chatId,
-                'action'  => 'typing',
+                'action' => 'typing'
             ]);
+
             sleep(2);
 
             return $this->sendMessage($chatId, 'Будь ласка, завантаж фото їжі і опис за бажанням');
@@ -98,7 +100,7 @@ class TelegramController extends Controller
 
             Telegram::sendChatAction([
                 'chat_id' => $chatId,
-                'action'  => 'typing',
+                'action' => 'typing'
             ]);
 
             $text = $this->askOpenAI($promptText, $imageUrl);
@@ -123,7 +125,10 @@ class TelegramController extends Controller
                 ->post('https://api.openai.com/v1/chat/completions', [
                     'model' => env('OPENAI_MODEL'),
                     'messages' => [
-                        ['role' => 'system', 'content' => $this->systemPrompt],
+                        [
+                            'role' => 'system',
+                            'content' => $this->systemPrompt
+                        ],
                         [
                             'role' => 'user',
                             'content' => [
