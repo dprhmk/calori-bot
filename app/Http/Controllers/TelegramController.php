@@ -11,12 +11,17 @@ use Telegram\Bot\Laravel\Facades\Telegram;
 class TelegramController extends Controller
 {
     private string $systemPrompt = <<<PROMPT
-        Ти нутріціоніст. Оціни їжу на фото та за описом (якщо є) і видай у Telegram у зручному Markdown-форматі:
+        Ти нутріціоніст. Твоє завдання — розпізнати їжу на фото (і за описом, якщо він є) та сформувати відповідь.
         
-        - Кожен продукт в новому рядку у форматі: **Назва** — _Вага (г)_ — **Калорії**
-        - В кінці вкажи підсумкову калорійність: **Загалом: ХХХ ккал**
+        Формат відповіді:
+        - Кожен продукт з нового рядка у вигляді:
+        Назва - ХХХ (вага) г - ХХХ ккал
+        - В кінці:  
+        Загалом: ХХХ ккал
         
-        Пиши тільки список продуктів і калорії, без коментарів чи порад.
+        Важливо:
+        - Пиши тільки список продуктів і калорії.
+        - Жодних коментарів, порад чи пояснень.
     PROMPT;
 
     public function webhook(Request $request)
@@ -72,7 +77,7 @@ class TelegramController extends Controller
 
         $text = $this->askOpenAI($promptText, $imageUrl);
 
-        return $this->sendMessage($chatId, $text, 'MarkdownV2');
+        return $this->sendMessage($chatId, $text);
     }
 
     private function askOpenAI(string $promptText, string $imageUrl): string
@@ -98,18 +103,12 @@ class TelegramController extends Controller
         return $response->json('choices.0.message.content') ?? 'Не вдалося порахувати калорії';
     }
 
-    private function sendMessage(int $chatId, string $text, ?string $parseMode = null): JsonResponse
+    private function sendMessage(int $chatId, string $text): JsonResponse
     {
-        $params = [
+        Telegram::sendMessage([
             'chat_id' => $chatId,
             'text'    => $text,
-        ];
-
-        if ($parseMode) {
-            $params['parse_mode'] = $parseMode;
-        }
-
-        Telegram::sendMessage($params);
+        ]);
 
         return response()->json(['ok' => true]);
     }
