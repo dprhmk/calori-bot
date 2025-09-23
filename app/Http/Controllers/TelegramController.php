@@ -28,19 +28,26 @@ class TelegramController extends Controller
     public function webhook(Request $request)
     {
         $update = $request->all();
-        $chatId = $update['message']['chat']['id'];
 
-        $messageText = $update['message']['caption'] ?? $update['message']['text'] ?? '';
+        $message = $update['message'] ?? null;
+
+        if (!$message) {
+            // Ігноруємо всі інші типи апдейтів
+            return response()->json(['ok' => true]);
+        }
+
+        $chatId = $message['chat']['id'];
+        $messageText = $message['caption'] ?? $message['text'] ?? '';
 
         if (!$this->isAuthorized($chatId)) {
             return $this->handleAuthorization($chatId, $messageText);
         }
 
-        if (isset($update['message']['photo'])) {
-            return $this->handlePhoto($chatId, $messageText, end($update['message']['photo']));
+        if (!empty($message['photo'])) {
+            return $this->handlePhoto($chatId, $messageText, end($message['photo']));
         }
 
-        return $this->sendMessage($chatId, 'Будь ласка, завантаж фото їжі і опис за бажанням');
+        return $this->sendMessage($chatId, 'Будь ласка, завантаж фото їжі і додай опис для точності');
     }
 
     private function isAuthorized(int $chatId): bool
